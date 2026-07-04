@@ -1,0 +1,251 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import { getCategories } from '../lib/api';
+import { generalInquiryMessage, whatsappUrl } from '../lib/whatsapp';
+
+const categories = await getCategories();
+const whatsappLink = whatsappUrl(generalInquiryMessage);
+---
+
+<Layout
+  title="Artesanía Francis — Catálogo de Artículos Religiosos"
+  description="Catálogo de artículos religiosos para la fe, la oración y la protección de tu hogar. Pedidos por WhatsApp."
+>
+  <Nav />
+
+  <section class="hero">
+    <div class="hero-inner">
+      <span class="eyebrow">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M12 21c-4-3-8-6.5-8-11a5 5 0 0 1 8-4 5 5 0 0 1 8 4c0 4.5-4 8-8 11Z" />
+        </svg>
+        Fe · oración · protección
+      </span>
+      <h1>Bienvenidos a nuestro catálogo<br />de artículos religiosos</h1>
+      <p class="lede">
+        Nos alegra mucho saludarte y compartir contigo nuestra hermosa variedad de artículos
+        para la fe, la oración y la protección de tu hogar y tu familia.
+      </p>
+      <div class="hero-cta">
+        <a href="#catalogo" class="btn btn-solid">Ver catálogo</a>
+        <a href={whatsappLink} class="btn btn-outline" target="_blank" rel="noopener noreferrer">
+          Escribir por WhatsApp
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="store" id="catalogo">
+    <div class="store-head">
+      <h2>Explorar productos</h2>
+      <div class="store-head-tools">
+        <input
+          type="search"
+          id="search-input"
+          class="store-search"
+          placeholder="Buscar..."
+          autocomplete="off"
+          aria-label="Buscar productos"
+        />
+        <span class="store-count"><span id="count">0</span> productos</span>
+        <div class="sort">
+          Ordenar por
+          <select id="sort-select">
+            <option value="rec">Recomendados</option>
+            <option value="asc">Precio: menor a mayor</option>
+            <option value="desc">Precio: mayor a menor</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="store-body">
+      <aside class="filters">
+        <div class="fgroup">
+          <h4>Explorar por</h4>
+          <ul class="cat-list">
+            <li>
+              <button type="button" class="cat-link active" data-cat="all">Todos los productos</button>
+            </li>
+            {categories.map((cat) => (
+              <li>
+                <button type="button" class="cat-link" data-cat={cat.slug}>{cat.name}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {categories.length > 0 && (
+          <div class="fgroup">
+            <h4>Filtrar por tipo</h4>
+            {categories.map((cat) => (
+              <label class="check-row">
+                <input type="checkbox" class="type-check" value={cat.slug} />
+                {cat.name}
+              </label>
+            ))}
+          </div>
+        )}
+      </aside>
+
+      <div class="store-main">
+        <div class="product-grid" id="product-grid">
+          <p class="store-empty" id="grid-status">Cargando productos...</p>
+        </div>
+        <nav class="pagination" id="pagination" aria-label="Paginación" hidden>
+          <button type="button" class="pagination__btn" id="page-prev" disabled>Anterior</button>
+          <span class="pagination__info" id="page-info">1 / 1</span>
+          <button type="button" class="pagination__btn" id="page-next" disabled>Siguiente</button>
+        </nav>
+      </div>
+    </div>
+  </section>
+
+  <Footer />
+</Layout>
+
+<script>
+  import { fetchCatalog, renderProductCard, FRONT_SORT_MAP } from '../lib/catalog-client';
+
+  const PER_PAGE = 9;
+  const grid = document.getElementById('product-grid');
+  const countEl = document.getElementById('count');
+  const sortSelect = document.getElementById('sort-select');
+  const searchInput = document.getElementById('search-input');
+  const pagination = document.getElementById('pagination');
+  const pagePrev = document.getElementById('page-prev');
+  const pageNext = document.getElementById('page-next');
+  const pageInfo = document.getElementById('page-info');
+
+  if (!grid || !countEl || !sortSelect || !searchInput) {
+    throw new Error('Catalog elements not found');
+  }
+
+  let currentPage = 1;
+  let currentCat = 'all';
+  let searchTerm = '';
+  let searchTimer = 0;
+  let loading = false;
+
+  const catLinks = document.querySelectorAll('.cat-link');
+  const typeChecks = document.querySelectorAll('.type-check');
+
+  function activeCats() {
+    return Array.from(typeChecks)
+      .filter((c) => c.checked)
+      .map((c) => c.value);
+  }
+
+  function buildParams() {
+    const sortKey = sortSelect.value;
+    const params = {
+      page: currentPage,
+      per_page: PER_PAGE,
+      sort: FRONT_SORT_MAP[sortKey] ?? 'recommended',
+    };
+
+    if (searchTerm.trim()) params.search = searchTerm.trim();
+
+    if (currentCat !== 'all') {
+      params.category = currentCat;
+    } else {
+      const checked = activeCats();
+      if (checked.length) params.categories = checked;
+    }
+
+    return params;
+  }
+
+  function updatePagination(meta) {
+    if (!pagination || !pagePrev || !pageNext || !pageInfo) return;
+
+    const show = meta.last_page > 1;
+    pagination.hidden = !show;
+
+    pageInfo.textContent = `${meta.current_page} / ${meta.last_page}`;
+    pagePrev.disabled = meta.current_page <= 1;
+    pageNext.disabled = meta.current_page >= meta.last_page;
+  }
+
+  async function loadCatalog() {
+    if (loading) return;
+    loading = true;
+    grid.innerHTML = '<p class="store-empty" id="grid-status">Cargando productos...</p>';
+
+    try {
+      const result = await fetchCatalog(buildParams());
+      countEl.textContent = String(result.meta.total);
+      updatePagination(result.meta);
+
+      if (result.data.length === 0) {
+        grid.innerHTML = '<p class="store-empty">No hay productos con estos filtros.</p>';
+        return;
+      }
+
+      grid.innerHTML = result.data.map((product) => renderProductCard(product)).join('');
+    } catch {
+      grid.innerHTML = '<p class="store-empty">No se pudo cargar el catálogo. Intenta de nuevo.</p>';
+      countEl.textContent = '0';
+      if (pagination) pagination.hidden = true;
+    } finally {
+      loading = false;
+    }
+  }
+
+  function resetPage() {
+    currentPage = 1;
+  }
+
+  catLinks.forEach((link) => {
+    link.addEventListener('click', () => {
+      catLinks.forEach((l) => l.classList.remove('active'));
+      link.classList.add('active');
+      currentCat = link.dataset.cat ?? 'all';
+      typeChecks.forEach((c) => { c.checked = false; });
+      resetPage();
+      loadCatalog();
+    });
+  });
+
+  typeChecks.forEach((chk) => {
+    chk.addEventListener('change', () => {
+      catLinks.forEach((l) => l.classList.remove('active'));
+      const allLink = document.querySelector('.cat-link[data-cat="all"]');
+      allLink?.classList.add('active');
+      currentCat = 'all';
+      resetPage();
+      loadCatalog();
+    });
+  });
+
+  sortSelect.addEventListener('change', () => {
+    resetPage();
+    loadCatalog();
+  });
+
+  searchInput.addEventListener('input', () => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      searchTerm = searchInput.value;
+      resetPage();
+      loadCatalog();
+    }, 350);
+  });
+
+  pagePrev?.addEventListener('click', () => {
+    if (currentPage > 1) {
+      currentPage -= 1;
+      loadCatalog();
+      document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  pageNext?.addEventListener('click', () => {
+    currentPage += 1;
+    loadCatalog();
+    document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  loadCatalog();
+</script>

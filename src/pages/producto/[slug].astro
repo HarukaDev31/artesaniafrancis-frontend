@@ -1,0 +1,70 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+import { getProducts, imageUrl, formatPrice } from '../../lib/api';
+import { productOrderMessage, whatsappUrl } from '../../lib/whatsapp';
+import type { Product } from '../../lib/api';
+
+export async function getStaticPaths() {
+  const products = await getProducts();
+  return products.map((product: Product) => ({
+    params: { slug: product.slug },
+    props: { product },
+  }));
+}
+
+const { product } = Astro.props;
+const whatsappLink = whatsappUrl(productOrderMessage(product));
+---
+
+<Layout title={`${product.name} — Artesanía Francis`} description={product.description ?? undefined}>
+  <Nav />
+
+  <section class="product-page">
+    <div class="product-page__grid">
+      <div class="product-page__img">
+        {product.image_path ? (
+          <img
+            src={imageUrl(product.image_path)}
+            alt={product.name}
+            loading="eager"
+            decoding="async"
+            width="800"
+            height="800"
+          />
+        ) : (
+          <svg class="placeholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="width:46%;margin:auto;opacity:.82;">
+            <path d="M12 3v18M7.5 8h9" />
+            <ellipse cx="12" cy="21" rx="4" ry="1" />
+          </svg>
+        )}
+      </div>
+
+      <div class="product-page__info">
+        {product.category && (
+          <span class="eyebrow" style="display:block;margin-bottom:12px;font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);">
+            {product.category.name}
+          </span>
+        )}
+        <h1>{product.name}</h1>
+        <p class="product-page__price">{formatPrice(product.price)}</p>
+        {product.description && <p class="product-page__desc">{product.description}</p>}
+
+        <p class="product-page__desc">
+          {product.in_stock
+            ? 'Disponible. Te confirmamos medidas y tiempo de entrega por WhatsApp.'
+            : 'Consulta disponibilidad por WhatsApp.'}
+        </p>
+
+        <a href={whatsappLink} class="btn btn-solid" target="_blank" rel="noopener noreferrer">
+          Consultar por WhatsApp
+        </a>
+
+        <a href="/#catalogo" class="product-page__back">← Volver al catálogo</a>
+      </div>
+    </div>
+  </section>
+
+  <Footer />
+</Layout>
